@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Garment Factory Profit Optimizer</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <span class="tag">Operations Research (1) · Linear Programming</span>
+        <h1>Garment Factory Profit Optimizer</h1>
+        <p>Daily production planning solved with the Simplex Method</p>
+      </div>
+    </header>
+    <main>
+      <div class="wrap">
+        <section class="card">
+          <h2>Factory data</h2>
+          <p class="sub">
+            Edit any value, then press Solve. Profit is in EGP per unit,
+            resources are weekly capacities.
+          </p>
+          <div class="scroll"><table id="inp"></table></div>
+          <div class="btns">
+            <button class="go" onclick="run()">Solve with Simplex</button
+            ><button class="ghost" onclick="reset()">
+              Reset to default data
+            </button>
+          </div>
+        </section>
+
+        <div id="out" style="display: none">
+          <div class="kpis" id="kpis"></div>
+          <section class="card">
+            <h2>Optimal production plan</h2>
+            <p class="sub">Units to produce per week.</p>
+            <div class="scroll"><table id="plan"></table></div>
+          </section>
+          <section class="card">
+            <h2>Resource utilization</h2>
+            <p class="sub">
+              Binding resources are the bottlenecks. The shadow price is the
+              profit gained from one extra unit of that resource.
+            </p>
+            <div class="scroll"><table id="res"></table></div>
+            <div id="ins"></div>
+          </section>
+          <section class="card">
+            <h2>Simplex iterations</h2>
+            <p class="sub">
+              The highlighted cell is the pivot element of the next step.
+            </p>
+            <div id="its"></div>
+          </section>
+        </div>
+      </div>
+      <footer>
+        Built for the Operations Research (1) practical project · all
+        calculations run locally in your browser
+      </footer>
+    </main>
+
+    <script src="main.js"></script>
+  </body>
+</html>
