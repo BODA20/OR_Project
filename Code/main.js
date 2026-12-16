@@ -50,7 +50,7 @@ function reset() {
 const nm = (j, n) => (j < n ? 'x' + (j + 1) : 's' + (j - n + 1));
 function fr(x) {
   if (Math.abs(x) < 1e-9) return '0';
-  for (let d = 1; d <= 120; d++) {
+  for (let d = 1; d <= 1000; d++) {
     const t = x * d;
     if (Math.abs(t - Math.round(t)) < 1e-7)
       return Math.round(t) + (d > 1 ? '/' + d : '');
@@ -135,14 +135,25 @@ function read() {
     b: R.map((_, i) => +$('b' + i).value),
   };
 }
+function fail(text) {
+  $('msg').textContent = text;
+  $('msg').style.display = 'block';
+  $('out').style.display = 'none';
+}
 function run() {
-  const d = read(),
-    s = simplex(d.c, d.A, d.b);
-  $('out').style.display = 'block';
-  if (s.unbounded) {
-    $('kpis').innerHTML = '<div class="kpi"><b>Unbounded model</b></div>';
+  const inputs = [...document.querySelectorAll('#inp input')];
+  if (inputs.some((e) => e.value === '' || +e.value < 0)) {
+    fail('Please fill every field with a number that is zero or more.');
     return;
   }
+  const d = read(),
+    s = simplex(d.c, d.A, d.b);
+  if (s.unbounded) {
+    fail('Unbounded model: profit can increase without limit. Check the data.');
+    return;
+  }
+  $('msg').style.display = 'none';
+  $('out').style.display = 'block';
   const tot = s.x.reduce((a, b) => a + b, 0),
     used = d.A.map((r) => r.reduce((a, v, j) => a + v * s.x[j], 0));
   $('kpis').innerHTML =
@@ -166,12 +177,13 @@ function run() {
     }).join('');
   let ins = '';
   R.forEach((r, i) => {
+    const unit = r[1] == 'm' ? 'meter' : 'hour';
     if (s.shadow[i] > 1e-9)
-      ins += `<div class="insight">One extra ${r[1]} of <b>${r[0].toLowerCase()}</b> would raise weekly profit by <b>${fr(s.shadow[i])} EGP</b>.</div>`;
+      ins += `<div class="insight">One extra ${unit} of <b>${r[0].toLowerCase()}</b> would raise weekly profit by <b>${fr(s.shadow[i])} EGP</b>.</div>`;
   });
   P.forEach((p, j) => {
     if (s.x[j] < 1e-9 && s.red[j] > 1e-9)
-      ins += `<div class="insight"><b>${p}</b> are not produced. Their profit per unit would have to rise by about <b>${fr(s.red[j])} EGP</b> before they become worth making.</div>`;
+      ins += `<div class="insight"><b>${p}</b> are not produced. Their profit per unit would have to rise by more than <b>${fr(s.red[j])} EGP</b> before they become worth making.</div>`;
   });
   $('ins').innerHTML = ins;
   $('its').innerHTML = s.its
