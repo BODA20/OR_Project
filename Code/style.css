@@ -195,6 +195,14 @@ button {
   background: #e3f7ef;
   color: #0b7a50;
 }
+.msg {
+  background: #fff3e0;
+  border-left: 4px solid var(--warn);
+  padding: 12px 16px;
+  border-radius: 8px;
+  margin-bottom: 18px;
+  font-weight: 600;
+}
 .insight {
   background: var(--soft);
   border-left: 4px solid var(--pri);
