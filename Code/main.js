@@ -1,213 +1,333 @@
-const P = ['Shirts', 'Trousers', 'Jackets'],
-  R = [
-    ['Fabric', 'm'],
-    ['Cutting', 'h'],
-    ['Sewing', 'h'],
-    ['Packaging', 'h'],
-  ];
-const DEF = {
-  c: [12, 16, 30],
-  A: [
+// Garment Factory Profit Optimizer
+// Solves the weekly production plan with the Simplex Method and shows the results.
+
+// ---------- Data ----------
+
+const PRODUCTS = ['Shirts', 'Trousers', 'Jackets'];
+
+// Each resource: [name, unit]
+const RESOURCES = [
+  ['Fabric', 'm'],
+  ['Cutting', 'h'],
+  ['Sewing', 'h'],
+  ['Packaging', 'h'],
+];
+
+// The model from the documentation:
+// profit = profit per unit of each product (objective function)
+// usage = how much of each resource one unit uses (one row per resource)
+// capacity = weekly amount available of each resource
+const DEFAULT_DATA = {
+  profit: [12, 16, 30],
+  usage: [
     [1.5, 2, 3.5],
     [0.2, 0.3, 0.6],
     [0.5, 0.8, 1.5],
     [0.1, 0.1, 0.2],
   ],
-  b: [2400, 500, 1000, 300],
+  capacity: [2400, 500, 1000, 300],
 };
-const $ = (id) => document.getElementById(id);
-function build(d) {
-  let h =
-    '<tr><th>Resource</th>' +
-    P.map((p) => `<th class="n">${p}</th>`).join('') +
-    '<th class="n">Capacity</th></tr>';
-  h +=
-    '<tr><td><b>Profit per unit (EGP)</b></td>' +
-    d.c
-      .map(
-        (v, j) =>
-          `<td class="n"><input id="c${j}" type="number" step="any" value="${v}"></td>`,
-      )
-      .join('') +
-    '<td></td></tr>';
-  R.forEach((r, i) => {
-    h +=
-      `<tr><td>${r[0]} (${r[1]})</td>` +
-      d.A[i]
-        .map(
-          (v, j) =>
-            `<td class="n"><input id="a${i}_${j}" type="number" step="any" value="${v}"></td>`,
-        )
-        .join('') +
-      `<td class="n"><input id="b${i}" type="number" step="any" value="${d.b[i]}"></td></tr>`;
-  });
-  $('inp').innerHTML = h;
+
+// Very small number: values closer to zero than this are treated as zero (rounding errors).
+const EPS = 1e-9;
+
+// ---------- Helpers ----------
+
+// Short way to get an element of the page by its id.
+function byId(id) {
+  return document.getElementById(id);
 }
-function reset() {
-  build(DEF);
-  run();
+
+// Name of a tableau column: x1, x2, x3 for products, then s1..s4 for slack variables.
+function varName(col, numVars) {
+  return col < numVars ? 'x' + (col + 1) : 's' + (col - numVars + 1);
 }
-const nm = (j, n) => (j < n ? 'x' + (j + 1) : 's' + (j - n + 1));
-function fr(x) {
-  if (Math.abs(x) < 1e-9) return '0';
-  for (let d = 1; d <= 1000; d++) {
-    const t = x * d;
-    if (Math.abs(t - Math.round(t)) < 1e-7)
-      return Math.round(t) + (d > 1 ? '/' + d : '');
+
+// Shows a number as a fraction when possible (0.333... -> 1/3), like the hand solution.
+function toFraction(value) {
+  if (Math.abs(value) < EPS) return '0';
+  for (let denominator = 1; denominator <= 1000; denominator++) {
+    const top = value * denominator;
+    if (Math.abs(top - Math.round(top)) < 1e-7)
+      return Math.round(top) + (denominator > 1 ? '/' + denominator : '');
   }
-  return x.toFixed(3);
+  return value.toFixed(3);
 }
-function simplex(c, A, b) {
-  const m = b.length,
-    n = c.length,
-    N = n + m;
-  let T = A.map((r, i) => [
-    ...r,
-    ...Array.from({ length: m }, (_, j) => +(i == j)),
-    b[i],
+
+// Formats a number with commas and at most 2 decimals (20400 -> 20,400).
+function formatNumber(value) {
+  return value.toLocaleString('en', { maximumFractionDigits: 2 });
+}
+
+// ---------- Simplex Method ----------
+
+// profit: objective coefficients, usage: constraint rows, capacity: right-hand sides.
+// All constraints are <=, so the slack variables give the starting solution.
+function simplex(profit, usage, capacity) {
+  const numVars = profit.length; // x1..x3
+  const numConstraints = capacity.length; // one slack variable for each
+  const rhs = numVars + numConstraints; // index of the RHS column
+
+  // Standard form: each row = [usage..., slack columns (1 on its own row), RHS]
+  let tableau = usage.map((row, i) => [
+    ...row,
+    ...capacity.map((_, j) => (i === j ? 1 : 0)),
+    capacity[i],
   ]);
-  let z = [...c.map((x) => -x), ...Array(m).fill(0), 0],
-    basis = Array.from({ length: m }, (_, i) => n + i),
-    its = [],
-    pv = null;
-  const snap = (note) =>
-    its.push({
-      T: T.map((r) => [...r]),
-      z: [...z],
+  // Z row: Z - 12x1 - 16x2 - 30x3 = 0, so profits are written negative
+  let zRow = [...profit.map((p) => -p), ...capacity.map(() => 0), 0];
+  // The slack variables start in the basis
+  let basis = capacity.map((_, i) => numVars + i);
+
+  // Copy of every tableau, so the page can show each step
+  const steps = [];
+  function saveStep(note) {
+    steps.push({
+      tableau: tableau.map((row) => [...row]),
+      zRow: [...zRow],
       basis: [...basis],
       note,
-      pv,
+      pivot: null, // [row, col] of the pivot used to reach the next tableau
     });
-  snap('Initial tableau');
-  for (let k = 0; k < 100; k++) {
-    let col = -1,
-      mn = -1e-9;
-    for (let j = 0; j < N; j++)
-      if (z[j] < mn) {
-        mn = z[j];
-        col = j;
+  }
+  saveStep('Initial tableau');
+
+  for (let iteration = 1; iteration <= 100; iteration++) {
+    // 1. Entering variable: the most negative value in the Z row
+    let enterCol = -1;
+    let mostNegative = -EPS;
+    for (let j = 0; j < rhs; j++)
+      if (zRow[j] < mostNegative) {
+        mostNegative = zRow[j];
+        enterCol = j;
       }
-    if (col < 0) break;
-    let row = -1,
-      best = 1e18;
-    for (let i = 0; i < m; i++)
-      if (T[i][col] > 1e-9) {
-        const r = T[i][N] / T[i][col];
-        if (r < best - 1e-12) {
-          best = r;
-          row = i;
+    // No negative value left: the solution is optimal
+    if (enterCol < 0) break;
+
+    // 2. Leaving variable: minimum ratio test (RHS / positive column value)
+    let leaveRow = -1;
+    let minRatio = Infinity;
+    for (let i = 0; i < numConstraints; i++)
+      if (tableau[i][enterCol] > EPS) {
+        const ratio = tableau[i][rhs] / tableau[i][enterCol];
+        if (ratio < minRatio - EPS) {
+          minRatio = ratio;
+          leaveRow = i;
         }
       }
-    if (row < 0) return { unbounded: true };
-    its[its.length - 1].pv = [row, col];
-    const p = T[row][col];
-    T[row] = T[row].map((x) => x / p);
-    for (let i = 0; i < m; i++)
-      if (i != row) {
-        const f = T[i][col];
-        T[i] = T[i].map((x, j) => x - f * T[row][j]);
+    // No positive value in the column: profit can grow without limit
+    if (leaveRow < 0) return { unbounded: true };
+    steps[steps.length - 1].pivot = [leaveRow, enterCol];
+
+    // 3. Divide the pivot row by the pivot element, so the pivot becomes 1
+    const pivotValue = tableau[leaveRow][enterCol];
+    tableau[leaveRow] = tableau[leaveRow].map((v) => v / pivotValue);
+    const pivotRow = tableau[leaveRow];
+
+    // 4. Make every other value in the pivot column 0
+    //    (new row = old row - factor * pivot row)
+    for (let i = 0; i < numConstraints; i++)
+      if (i !== leaveRow) {
+        const factor = tableau[i][enterCol];
+        tableau[i] = tableau[i].map((v, j) => v - factor * pivotRow[j]);
       }
-    const f = z[col];
-    z = z.map((x, j) => x - f * T[row][j]);
-    const out = basis[row];
-    basis[row] = col;
-    pv = null;
-    snap(`Iteration ${its.length}: ${nm(col, n)} enters, ${nm(out, n)} leaves`);
+    const zFactor = zRow[enterCol];
+    zRow = zRow.map((v, j) => v - zFactor * pivotRow[j]);
+
+    // 5. The entering variable replaces the leaving one in the basis
+    const entering = varName(enterCol, numVars);
+    const leaving = varName(basis[leaveRow], numVars);
+    basis[leaveRow] = enterCol;
+    saveStep(`Iteration ${iteration}: ${entering} enters, ${leaving} leaves`);
   }
-  const x = Array(n).fill(0);
-  basis.forEach((bj, i) => {
-    if (bj < n) x[bj] = T[i][N];
+
+  // Read the answer: basic variables take their RHS value, the others are 0
+  const x = profit.map(() => 0);
+  basis.forEach((col, i) => {
+    if (col < numVars) x[col] = tableau[i][rhs];
   });
   return {
     x,
-    Z: z[N],
-    shadow: z.slice(n, n + m),
-    red: z.slice(0, n),
-    its,
-    n,
-    m,
+    Z: zRow[rhs],
+    shadowPrices: zRow.slice(numVars, rhs), // Z row under the slack columns
+    reducedCosts: zRow.slice(0, numVars), // Z row under x1..x3
+    steps,
+    numVars,
+    numConstraints,
   };
 }
-function read() {
+
+// ---------- Input table ----------
+
+// Builds the editable table of factory data.
+function buildInputTable(data) {
+  let html =
+    '<tr><th>Resource</th>' +
+    PRODUCTS.map((p) => `<th class="n">${p}</th>`).join('') +
+    '<th class="n">Capacity</th></tr>';
+
+  // Row of profits
+  html += '<tr><td><b>Profit per unit (EGP)</b></td>';
+  data.profit.forEach((v, j) => {
+    html += `<td class="n"><input id="profit${j}" type="number" min="0" step="any" value="${v}"></td>`;
+  });
+  html += '<td></td></tr>';
+
+  // One row for each resource
+  RESOURCES.forEach(([name, unit], i) => {
+    html += `<tr><td>${name} (${unit})</td>`;
+    data.usage[i].forEach((v, j) => {
+      html += `<td class="n"><input id="usage${i}_${j}" type="number" min="0" step="any" value="${v}"></td>`;
+    });
+    html += `<td class="n"><input id="capacity${i}" type="number" min="0" step="any" value="${data.capacity[i]}"></td></tr>`;
+  });
+
+  byId('inputs').innerHTML = html;
+}
+
+// Reads the numbers the user typed in the table.
+function readInputs() {
   return {
-    c: P.map((_, j) => +$('c' + j).value),
-    A: R.map((_, i) => P.map((_, j) => +$(`a${i}_${j}`).value)),
-    b: R.map((_, i) => +$('b' + i).value),
+    profit: PRODUCTS.map((_, j) => +byId('profit' + j).value),
+    usage: RESOURCES.map((_, i) => PRODUCTS.map((_, j) => +byId(`usage${i}_${j}`).value)),
+    capacity: RESOURCES.map((_, i) => +byId('capacity' + i).value),
   };
 }
-function fail(text) {
-  $('msg').textContent = text;
-  $('msg').style.display = 'block';
-  $('out').style.display = 'none';
+
+// Puts the default data back and solves again.
+function resetData() {
+  buildInputTable(DEFAULT_DATA);
+  solve();
 }
-function run() {
-  const inputs = [...document.querySelectorAll('#inp input')];
-  if (inputs.some((e) => e.value === '' || +e.value < 0)) {
-    fail('Please fill every field with a number that is zero or more.');
+
+// Shows an error message and hides the results.
+function showError(text) {
+  byId('message').textContent = text;
+  byId('message').style.display = 'block';
+  byId('results').style.display = 'none';
+}
+
+// ---------- Solve and show results ----------
+
+function solve() {
+  // Every field must hold a number that is zero or more
+  const fields = [...document.querySelectorAll('#inputs input')];
+  if (fields.some((field) => field.value === '' || +field.value < 0)) {
+    showError('Please fill every field with a number that is zero or more.');
     return;
   }
-  const d = read(),
-    s = simplex(d.c, d.A, d.b);
-  if (s.unbounded) {
-    fail('Unbounded model: profit can increase without limit. Check the data.');
+
+  const data = readInputs();
+  const result = simplex(data.profit, data.usage, data.capacity);
+  if (result.unbounded) {
+    showError('Unbounded model: profit can increase without limit. Check the data.');
     return;
   }
-  $('msg').style.display = 'none';
-  $('out').style.display = 'block';
-  const tot = s.x.reduce((a, b) => a + b, 0),
-    used = d.A.map((r) => r.reduce((a, v, j) => a + v * s.x[j], 0));
-  $('kpis').innerHTML =
-    `<div class="kpi hl"><small>Maximum weekly profit</small><b>${s.Z.toLocaleString('en', { maximumFractionDigits: 2 })} EGP</b></div>
- <div class="kpi"><small>Total units produced</small><b>${tot.toLocaleString('en', { maximumFractionDigits: 2 })}</b></div>
- <div class="kpi"><small>Bottleneck resources</small><b>${used.filter((u, i) => d.b[i] - u < 1e-6).length} of ${R.length}</b></div>
- <div class="kpi"><small>Simplex iterations</small><b>${s.its.length - 1}</b></div>`;
-  $('plan').innerHTML =
-    '<tr><th>Product</th><th class="n">Units</th><th class="n">Profit / unit</th><th class="n">Profit contribution</th><th>Share of profit</th></tr>' +
-    P.map((p, j) => {
-      const pc = d.c[j] * s.x[j];
-      return `<tr><td><b>${p}</b></td><td class="n">${fr(s.x[j])}</td><td class="n">${d.c[j]}</td><td class="n">${fr(pc)}</td><td><div class="bar"><i style="width:${s.Z ? (pc / s.Z) * 100 : 0}%"></i></div></td></tr>`;
-    }).join('');
-  $('res').innerHTML =
-    '<tr><th>Resource</th><th class="n">Used</th><th class="n">Available</th><th class="n">Slack</th><th>Utilization</th><th class="n">Shadow price</th><th>Status</th></tr>' +
-    R.map((r, i) => {
-      const sl = d.b[i] - used[i],
-        u = d.b[i] ? (used[i] / d.b[i]) * 100 : 0,
-        bd = sl < 1e-6;
-      return `<tr><td><b>${r[0]}</b> (${r[1]})</td><td class="n">${fr(used[i])}</td><td class="n">${d.b[i]}</td><td class="n">${fr(Math.max(sl, 0))}</td><td><div class="bar ${bd ? 'full' : ''}"><i style="width:${Math.min(u, 100)}%"></i></div></td><td class="n">${fr(s.shadow[i])}</td><td><span class="pill ${bd ? 'b' : 's'}">${bd ? 'Binding' : 'Has slack'}</span></td></tr>`;
-    }).join('');
-  let ins = '';
-  R.forEach((r, i) => {
-    const unit = r[1] == 'm' ? 'meter' : 'hour';
-    if (s.shadow[i] > 1e-9)
-      ins += `<div class="insight">One extra ${unit} of <b>${r[0].toLowerCase()}</b> would raise weekly profit by <b>${fr(s.shadow[i])} EGP</b>.</div>`;
+  byId('message').style.display = 'none';
+  byId('results').style.display = 'block';
+
+  // Amount of each resource used by the optimal plan
+  const used = data.usage.map((row) => row.reduce((sum, v, j) => sum + v * result.x[j], 0));
+  // A resource is binding (a bottleneck) when it is fully used
+  const isBinding = used.map((u, i) => data.capacity[i] - u < 1e-6);
+  const totalUnits = result.x.reduce((sum, v) => sum + v, 0);
+
+  showSummary(result, isBinding, totalUnits);
+  showPlan(data, result);
+  showResources(data, result, used, isBinding);
+  showInsights(result);
+  showIterations(result);
+}
+
+// The four boxes at the top.
+function showSummary(result, isBinding, totalUnits) {
+  const bottlenecks = isBinding.filter((b) => b).length;
+  byId('summary').innerHTML = `
+    <div class="kpi hl"><small>Maximum weekly profit</small><b>${formatNumber(result.Z)} EGP</b></div>
+    <div class="kpi"><small>Total units produced</small><b>${formatNumber(totalUnits)}</b></div>
+    <div class="kpi"><small>Bottleneck resources</small><b>${bottlenecks} of ${RESOURCES.length}</b></div>
+    <div class="kpi"><small>Simplex iterations</small><b>${result.steps.length - 1}</b></div>`;
+}
+
+// Units of each product and its share of the profit.
+function showPlan(data, result) {
+  let html =
+    '<tr><th>Product</th><th class="n">Units</th><th class="n">Profit / unit</th>' +
+    '<th class="n">Profit contribution</th><th>Share of profit</th></tr>';
+  PRODUCTS.forEach((product, j) => {
+    const contribution = data.profit[j] * result.x[j];
+    const share = result.Z ? (contribution / result.Z) * 100 : 0;
+    html += `<tr><td><b>${product}</b></td>
+      <td class="n">${toFraction(result.x[j])}</td>
+      <td class="n">${data.profit[j]}</td>
+      <td class="n">${toFraction(contribution)}</td>
+      <td><div class="bar"><i style="width:${share}%"></i></div></td></tr>`;
   });
-  P.forEach((p, j) => {
-    if (s.x[j] < 1e-9 && s.red[j] > 1e-9)
-      ins += `<div class="insight"><b>${p}</b> are not produced. Their profit per unit would have to rise by more than <b>${fr(s.red[j])} EGP</b> before they become worth making.</div>`;
+  byId('plan').innerHTML = html;
+}
+
+// Used, available, slack and shadow price of each resource.
+function showResources(data, result, used, isBinding) {
+  let html =
+    '<tr><th>Resource</th><th class="n">Used</th><th class="n">Available</th><th class="n">Slack</th>' +
+    '<th>Utilization</th><th class="n">Shadow price</th><th>Status</th></tr>';
+  RESOURCES.forEach(([name, unit], i) => {
+    const slack = Math.max(data.capacity[i] - used[i], 0);
+    const utilization = data.capacity[i] ? (used[i] / data.capacity[i]) * 100 : 0;
+    const status = isBinding[i]
+      ? '<span class="pill b">Binding</span>'
+      : '<span class="pill s">Has slack</span>';
+    html += `<tr><td><b>${name}</b> (${unit})</td>
+      <td class="n">${toFraction(used[i])}</td>
+      <td class="n">${data.capacity[i]}</td>
+      <td class="n">${toFraction(slack)}</td>
+      <td><div class="bar ${isBinding[i] ? 'full' : ''}"><i style="width:${Math.min(utilization, 100)}%"></i></div></td>
+      <td class="n">${toFraction(result.shadowPrices[i])}</td>
+      <td>${status}</td></tr>`;
   });
-  $('ins').innerHTML = ins;
-  $('its').innerHTML = s.its
-    .map((t, k) => {
-      const cols = [...Array(s.n + s.m).keys()].map((j) => nm(j, s.n));
-      let h = `<details ${k == s.its.length - 1 ? 'open' : ''}><summary>${t.note}</summary><div class="scroll"><table class="tb"><tr><th>Basis</th>${cols.map((c) => `<th>${c}</th>`).join('')}<th>RHS</th></tr>`;
-      t.T.forEach((r, i) => {
-        h +=
-          `<tr><td>${nm(t.basis[i], s.n)}</td>` +
-          r
-            .map(
-              (v, j) =>
-                `<td class="${t.pv && t.pv[0] == i && t.pv[1] == j ? 'pv' : ''}">${fr(v)}</td>`,
-            )
-            .join('') +
-          '</tr>';
+  byId('resources').innerHTML = html;
+}
+
+// Short sentences that explain the shadow prices and the products not made.
+function showInsights(result) {
+  let html = '';
+  RESOURCES.forEach(([name, unit], i) => {
+    const unitName = unit === 'm' ? 'meter' : 'hour';
+    if (result.shadowPrices[i] > EPS)
+      html += `<div class="insight">One extra ${unitName} of <b>${name.toLowerCase()}</b> would raise weekly profit by <b>${toFraction(result.shadowPrices[i])} EGP</b>.</div>`;
+  });
+  PRODUCTS.forEach((product, j) => {
+    if (result.x[j] < EPS && result.reducedCosts[j] > EPS)
+      html += `<div class="insight"><b>${product}</b> are not produced. Their profit per unit would have to rise by more than <b>${toFraction(result.reducedCosts[j])} EGP</b> before they become worth making.</div>`;
+  });
+  byId('insights').innerHTML = html;
+}
+
+// Every Simplex tableau; the last one (optimal) starts open.
+function showIterations(result) {
+  const { numVars, numConstraints, steps } = result;
+  const headers = [];
+  for (let j = 0; j < numVars + numConstraints; j++) headers.push(varName(j, numVars));
+
+  byId('iterations').innerHTML = steps
+    .map((step, k) => {
+      const isLast = k === steps.length - 1;
+      let html = `<details ${isLast ? 'open' : ''}><summary>${step.note}</summary><div class="scroll"><table class="tb">`;
+      html += `<tr><th>Basis</th>${headers.map((h) => `<th>${h}</th>`).join('')}<th>RHS</th></tr>`;
+      step.tableau.forEach((row, i) => {
+        html += `<tr><td>${varName(step.basis[i], numVars)}</td>`;
+        row.forEach((v, j) => {
+          const isPivot = step.pivot && step.pivot[0] === i && step.pivot[1] === j;
+          html += `<td class="${isPivot ? 'pv' : ''}">${toFraction(v)}</td>`;
+        });
+        html += '</tr>';
       });
-      h +=
-        '<tr class="z"><td>Z</td>' +
-        t.z.map((v) => `<td>${fr(v)}</td>`).join('') +
-        '</tr></table></div></details>';
-      return h;
+      html += `<tr class="z"><td>Z</td>${step.zRow.map((v) => `<td>${toFraction(v)}</td>`).join('')}</tr>`;
+      return html + '</table></div></details>';
     })
     .join('');
 }
-build(DEF);
-run();
+
+// Show the default data and its solution when the page opens.
+buildInputTable(DEFAULT_DATA);
+solve();

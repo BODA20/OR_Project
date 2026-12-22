@@ -229,6 +229,9 @@ summary {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.tb th {
+  text-transform: none;
+}
 .tb td:first-child,
 .tb th:first-child {
   text-align: left;

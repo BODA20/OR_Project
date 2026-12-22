@@ -2,14 +2,16 @@
 
 Application of Linear Programming to Weekly Production Planning in a Garment Factory
 
-Operations Research (1): Practical Exam Project
+October 6 University · Faculty of Information Systems and Computer Science
 
-| Team member | ID | Department |
+Operations Research (1) - Practical Project · Academic Year 2026/2027
+
+| No. | Name | ID |
 | --- | --- | --- |
-| عمر مصباح الجوهري | 24003289 | CS |
-| عبدالرحمن صابر فتوح | 24003409 | CS |
-| عمر حسام الدين محمد | 24003268 | CS |
-| عمر فتحي ابراهيم | 24005333 | CS |
+| 1 | عمر حسام الدين محمد سالم | 24003268 |
+| 2 | عبدالرحمن صابر فتوح عطيه ديده | 24003409 |
+| 3 | عمر مصباح احمد متولي الجوهري | 24003289 |
+| 4 | عمر فتحي ابراهيم محمود | 24005333 |
 
 ## 1. Problem description
 
@@ -130,81 +132,7 @@ Read from the Z row under the slack columns: fabric 6 EGP per meter, sewing 6 EG
 
 ## 4. Source code
 
-The solver is a small web page written in JavaScript that runs offline in any browser: `index.html` is the page, `main.js` holds the solver and the results, and `style.css` is the design. The user can change any value, and the page shows the optimal plan and every tableau. This is the Simplex function from `main.js`:
-
-```javascript
-function simplex(c, A, b) {
-  const m = b.length,
-    n = c.length,
-    N = n + m;
-  let T = A.map((r, i) => [
-    ...r,
-    ...Array.from({ length: m }, (_, j) => +(i == j)),
-    b[i],
-  ]);
-  let z = [...c.map((x) => -x), ...Array(m).fill(0), 0],
-    basis = Array.from({ length: m }, (_, i) => n + i),
-    its = [],
-    pv = null;
-  const snap = (note) =>
-    its.push({
-      T: T.map((r) => [...r]),
-      z: [...z],
-      basis: [...basis],
-      note,
-      pv,
-    });
-  snap('Initial tableau');
-  for (let k = 0; k < 100; k++) {
-    let col = -1,
-      mn = -1e-9;
-    for (let j = 0; j < N; j++)
-      if (z[j] < mn) {
-        mn = z[j];
-        col = j;
-      }
-    if (col < 0) break;
-    let row = -1,
-      best = 1e18;
-    for (let i = 0; i < m; i++)
-      if (T[i][col] > 1e-9) {
-        const r = T[i][N] / T[i][col];
-        if (r < best - 1e-12) {
-          best = r;
-          row = i;
-        }
-      }
-    if (row < 0) return { unbounded: true };
-    its[its.length - 1].pv = [row, col];
-    const p = T[row][col];
-    T[row] = T[row].map((x) => x / p);
-    for (let i = 0; i < m; i++)
-      if (i != row) {
-        const f = T[i][col];
-        T[i] = T[i].map((x, j) => x - f * T[row][j]);
-      }
-    const f = z[col];
-    z = z.map((x, j) => x - f * T[row][j]);
-    const out = basis[row];
-    basis[row] = col;
-    pv = null;
-    snap(`Iteration ${its.length}: ${nm(col, n)} enters, ${nm(out, n)} leaves`);
-  }
-  const x = Array(n).fill(0);
-  basis.forEach((bj, i) => {
-    if (bj < n) x[bj] = T[i][N];
-  });
-  return {
-    x,
-    Z: z[N],
-    shadow: z.slice(n, n + m),
-    red: z.slice(0, n),
-    its,
-    n,
-    m,
-  };
-}
-```
+The solver is a small web page written in JavaScript that runs offline in any browser: `index.html` is the page, `main.js` holds the solver and the results, and `style.css` is the design. The user can change any value, and the page shows the optimal plan and every tableau. The full source code of the three files is at the end of this document.
 
 Program output with our data:
 
@@ -229,3 +157,33 @@ The model ignores market demand. Adding a demand limit for each product would ma
 1. Hillier, F. S., & Lieberman, G. J. (2021). *Introduction to Operations Research* (11th ed.). McGraw-Hill.
 2. Taha, H. A. (2017). *Operations Research: An Introduction* (10th ed.). Pearson.
 3. Course lecture notes, Operations Research (1).
+
+## Source code
+
+### Code/index.html
+
+![Code/index.html](images/src-index-html-1.png)
+
+### Code/main.js
+
+![Code/main.js (part 1 of 6)](images/src-main-js-1.png)
+
+![Code/main.js (part 2 of 6)](images/src-main-js-2.png)
+
+![Code/main.js (part 3 of 6)](images/src-main-js-3.png)
+
+![Code/main.js (part 4 of 6)](images/src-main-js-4.png)
+
+![Code/main.js (part 5 of 6)](images/src-main-js-5.png)
+
+![Code/main.js (part 6 of 6)](images/src-main-js-6.png)
+
+### Code/style.css
+
+![Code/style.css (part 1 of 4)](images/src-style-css-1.png)
+
+![Code/style.css (part 2 of 4)](images/src-style-css-2.png)
+
+![Code/style.css (part 3 of 4)](images/src-style-css-3.png)
+
+![Code/style.css (part 4 of 4)](images/src-style-css-4.png)
