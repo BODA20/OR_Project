@@ -22,19 +22,19 @@
             Edit any value, then press Solve. Profit is in EGP per unit,
             resources are weekly capacities.
           </p>
-          <div class="scroll"><table id="inp"></table></div>
+          <div class="scroll"><table id="inputs"></table></div>
           <div class="btns">
-            <button class="go" onclick="run()">Solve with Simplex</button
-            ><button class="ghost" onclick="reset()">
+            <button class="go" onclick="solve()">Solve with Simplex</button
+            ><button class="ghost" onclick="resetData()">
               Reset to default data
             </button>
           </div>
         </section>
 
-        <div id="msg" class="msg" style="display: none"></div>
+        <div id="message" class="msg" style="display: none"></div>
 
-        <div id="out" style="display: none">
-          <div class="kpis" id="kpis"></div>
+        <div id="results" style="display: none">
+          <div class="kpis" id="summary"></div>
           <section class="card">
             <h2>Optimal production plan</h2>
             <p class="sub">Units to produce per week.</p>
@@ -46,15 +46,15 @@
               Binding resources are the bottlenecks. The shadow price is the
               profit gained from one extra unit of that resource.
             </p>
-            <div class="scroll"><table id="res"></table></div>
-            <div id="ins"></div>
+            <div class="scroll"><table id="resources"></table></div>
+            <div id="insights"></div>
           </section>
           <section class="card">
             <h2>Simplex iterations</h2>
             <p class="sub">
               The highlighted cell is the pivot element of the next step.
             </p>
-            <div id="its"></div>
+            <div id="iterations"></div>
           </section>
         </div>
       </div>
